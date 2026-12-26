@@ -667,8 +667,9 @@ void WifiStation::send_assoc() {
      * 1 RX STBC stream; 64 KiB A-MPDU, 8 us spacing; MCS 0-15 (two chains).
      * Keep bit 11 clear (3839-byte max A-MSDU) so frames always fit in the
      * default 4 KiB RX DMA buffers. */
-    const uint16_t htcap = static_cast<uint16_t>(0x0001 | (_ap_width >= 40 ? 0x0002 : 0) | 0x000c | 0x0020 |
-                                                 (_ap_width >= 40 ? 0x0040 : 0) | 0x0100);
+    const bool wide = std::min(_ap_width, _cfg.max_width) >= 40;
+    const uint16_t htcap = static_cast<uint16_t>(0x0001 | (wide ? 0x0002 : 0) | 0x000c | 0x0020 | (wide ? 0x0040 : 0) |
+                                                 0x0100);
     const uint8_t ht[28] = {45,
                             26,
                             static_cast<uint8_t>(htcap),
