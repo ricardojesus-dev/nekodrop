@@ -1,0 +1,71 @@
+# The RTL8822CE's radio and the service that starts it, without the rest of the
+# installer: a quick check while working on rtlradio/.
+name: rtl8822ce
+on:
+  workflow_dispatch:
+  push:
+    branches: [rtl8822ce-concurrent]
+permissions:
+  contents: read
+jobs:
+  radio:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch dependencies
+        shell: pwsh
+        run: .\scripts\fetch-deps.ps1
+      - name: Build the Realtek radio and run its offline tests
+        shell: pwsh
+        run: .\scripts\build-radio-rtl.ps1
+      - name: Build the MediaTek radio, which shares the Wi-Fi station
+        shell: pwsh
+        run: .\scripts\build-radio-mtk.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: radio
+          path: build/rtlradio/winawdl_radio.exe
+          if-no-files-found: error
+          retention-days: 14
+  service:
+    runs-on: windows-2025
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Test and build the service
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust\Cargo.toml --release --locked -p nekodrop-service
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --manifest-path rust\Cargo.toml --release --locked -p nekodrop-service
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\rust\target\release\nekodrop-service.exe --selftest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compare every card's command line with the C# reference
+        shell: pwsh
+        run: |
+          dotnet build app/service/NekoDrop.Service.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cs = (Get-ChildItem app\service\bin\Release -Recurse -Filter NekoDropService.exe | Select-Object -First 1).FullName
+          & $cs --selftest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $a = & $cs --dump-radio-launches
+          $b = & .\rust\target\release\nekodrop-service.exe --dump-radio-launches
+          $diff = Compare-Object $a $b -SyncWindow 0
+          if (!$a.Count -or $diff) { $diff | Select-Object -First 20 | Out-String; throw 'command lines differ' }
+          "$($a.Count) lines identical"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: service
+          path: rust/target/release/nekodrop-service.exe
+          if-no-files-found: error
+          retention-days: 14
