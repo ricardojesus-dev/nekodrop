@@ -653,7 +653,16 @@ pub fn build_radio_launch_with_width(start: &RadioStart, width: i32) -> RadioLau
                 args.push("--he80".to_string());
             }
         }
-        ChipKind::Rtl8852 | ChipKind::Rtl8821 => {}
+        ChipKind::Rtl8852 => {
+            // Only the RTL8822CE's radio runs a station.
+            if adapted.profile.capabilities.supports_concurrent_wifi {
+                if let Some(sta) = &adapted.sta_conf {
+                    args.push("--sta-config".to_string());
+                    args.push(sta.clone());
+                }
+            }
+        }
+        ChipKind::Rtl8821 => {}
         ChipKind::Rtl8852Usb | ChipKind::Rtl8821Usb | ChipKind::Rtl8851Usb => {
             args.push("--usb".to_string());
             args.push(
@@ -755,6 +764,22 @@ mod tests {
         manual_profile, match_active, profiles_from_radio_plugin, RadioBusKind,
     };
     use nekodrop_contracts::radio_manifest::RadioPluginManifest;
+
+    #[test]
+    fn only_the_rtl8822ce_takes_a_station_among_realtek_cards() {
+        for (id, station) in [("C822", true), ("C852", false), ("B852", false), ("C821", false)] {
+            let profile = match_active(&format!(r"PCI\VEN_10EC&DEV_{id}")).unwrap();
+            let mut start = RadioStart::new(profile, 6);
+            assert_eq!(build_radio_launch(&start).args, ["6", "--width", "20"], "{id}");
+            start.sta_conf = Some(r"C:\run\sta.conf".into());
+            let launch = build_radio_launch(&start);
+            assert_eq!(
+                launch.args.ends_with(&["--sta-config".into(), r"C:\run\sta.conf".into()]),
+                station,
+                "{id}"
+            );
+        }
+    }
 
     #[test]
     fn manual_width_respects_backend_and_band() {

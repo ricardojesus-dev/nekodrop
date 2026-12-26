@@ -2,8 +2,8 @@
 namespace NekoDrop.Service;
 
 /// <summary>
-/// Realtek: monitor and inject only (no station, so CardCatalog runs these
-/// cards on demand). Grammar: channel, width, --usb for the USB adapter, and
+/// Realtek: monitor and inject only, so CardCatalog runs these cards on demand,
+/// except the RTL8822CE, which takes a station config. Grammar: channel, width, --usb for the USB adapter, and
 /// --country for chips that take it.
 /// </summary>
 public sealed class RealtekBackend : IVendorBackend
@@ -32,6 +32,9 @@ public sealed class Rtl8852Chip : IChipModule
     public ChipTraits Traits { get; } = new() { Stop = RadioStop.ExitsOnPipeClose };
     /// <summary>Only awdld's side of the high-throughput mode reaches this card.</summary>
     public RadioOptions Supported(AdapterProfile profile) => RadioOptions.HighThroughput;
+    /// <summary>Only the RTL8822CE's radio runs a Wi-Fi station.</summary>
+    public IEnumerable<string> ChipArgs(RadioStart s) =>
+        s.StaConf is not null && s.Profile.Capabilities.SupportsConcurrentWifi ? ["--sta-config", s.StaConf] : [];
 }
 
 /// <summary>RTL8821CE (10EC:C821, Jaguar2 C8821C, 1T1R): the same devourer radio over

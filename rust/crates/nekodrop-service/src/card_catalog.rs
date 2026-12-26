@@ -163,6 +163,11 @@ impl AdapterCapabilities {
         min_bar_bytes: 0x10000,
         station_on_24ghz: true,
     };
+    /// RTL8822CE: the RTL8852's radio with a Wi-Fi station beside AWDL (rtlradio/).
+    pub const RTL8822: Self = Self {
+        supports_concurrent_wifi: true,
+        ..Self::RTL8852
+    };
     /// RTL8821CE (PCIe, Jaguar2 C8821C): 64 KiB BAR2, on demand only, no HE80 and 1T1R.
     pub const RTL8821: Self = Self {
         supports_concurrent_wifi: false,
@@ -652,15 +657,16 @@ pub fn builtin_profiles() -> Vec<AdapterProfile> {
             REALTEK_PROVIDERS,
             None,
         ),
-        // RTL8822CE (#437): same backend as the 8852, on demand only. It ships on
-        // the in-box Microsoft driver as well as Realtek's own.
+        // RTL8822CE (#437): same backend as the 8852, and the one Realtek card it runs
+        // a Wi-Fi station on. It ships on the in-box Microsoft driver as well as
+        // Realtek's own.
         pcie(
             "10EC",
             "C822",
             "Realtek",
             "RTL8822CE (experimental)",
             ChipKind::Rtl8852,
-            AdapterCapabilities::RTL8852,
+            AdapterCapabilities::RTL8822,
             &["Realtek", "Microsoft"],
             None,
         ),
@@ -1353,6 +1359,18 @@ pub fn is_vendor_provider_match(profile: &AdapterProfile, provider: &str) -> boo
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn rtl8822ce_is_the_only_concurrent_realtek() {
+        for p in builtin_profiles().iter().filter(|p| p.vendor_name == "Realtek") {
+            assert_eq!(
+                p.capabilities.supports_concurrent_wifi,
+                p.device_id == "C822",
+                "{}",
+                p.family_name
+            );
+        }
+    }
 
     #[test]
     fn rtl8821ce_is_an_active_on_demand_profile() {
