@@ -119,6 +119,8 @@ public static class CardCatalog
     /* winawdl_radio (RTL8852 PCIe / RTL8832CU USB) does not reset outgoing BA /
      * reorder state on a second RADIO_LINK_SET_ADDRESS, so keep hot rotation off (-R). */
     static readonly AdapterCapabilities Rtl8852Caps = new(false, false, false, 0x10000, SupportsHotMacRotation: false);
+    /* RTL8822CE: the RTL8852's radio with a Wi-Fi station beside AWDL (rtlradio/). */
+    static readonly AdapterCapabilities Rtl8822Caps = Rtl8852Caps with { SupportsConcurrentWifi = true };
     /* RTL8821CE (PCIe, Jaguar2 C8821C): 64 KiB BAR2 on the 88xx ring plane; no station,
      * no fast send and no HE80 (1T1R 802.11ac). */
     static readonly AdapterCapabilities Rtl8821Caps = new(false, false, false, 0x10000, SupportsHotMacRotation: false);
@@ -185,10 +187,10 @@ public static class CardCatalog
             ProxyInf, ProxyService, ProxyProvider, ["Realtek"], Active: true),
         // RTL8822CE (10EC:C822, #437): Jaguar3 on the same 88xx BD ring plane, 2T2R /
         // 80 MHz, no HE. Same Devourer backend and the same user-mode proxy as the
-        // 8852, on-demand only. Two provider patterns: Realtek's own driver and the
+        // 8852, plus a Wi-Fi station. Two provider patterns: Realtek's own driver and the
         // in-box Microsoft one, because this card ships on netrtwlane.inf.
         new AdapterProfile("10EC", "C822", "Realtek", "RTL8822CE (experimental)", ChipKind.Rtl8852,
-            Rtl8852Caps,
+            Rtl8822Caps,
             ProxyInf, ProxyService, ProxyProvider, ["Realtek", "Microsoft"], Active: true),
         // RTL8821CE (10EC:C821): Jaguar2/8821C, 1T1R 802.11ac, on the same 88xx
         // BD ring plane as the 8822CE. Same Devourer backend and user-mode proxy,
@@ -680,7 +682,7 @@ public static class CardCatalog
             Check(!IsVendorProviderMatch(r, "Intel"), "Intel provider matched as Realtek's");
             Check(!IsVendorProviderMatch(r, "winairdrop project"), "proxy provider matched as Realtek's");
         }
-        // Built-in Realtek RTL8822CE (#437): same backend as the 8852, on demand only.
+        // Built-in Realtek RTL8822CE (#437): same backend as the 8852, with a station.
         const string rtl8822 = "PCI\\VEN_10EC&DEV_C822&SUBSYS_37501A3B&REV_00\\6&4FEFEC1&0&0030020B";
         var r822 = MatchActive(rtl8822);
         if (r822 is null) fail.Add("10EC:C822 is not active");
@@ -694,7 +696,10 @@ public static class CardCatalog
             Check(r822.FamilyName == "RTL8822CE (experimental)", $"10EC:C822 family name {r822.FamilyName}");
             Check(r822.ProxyService == "WUDFRd" && r822.ProxyProvider == "winairdrop project",
                   $"10EC:C822 proxy service/provider {r822.ProxyService} / {r822.ProxyProvider}");
-            Check(EffectiveMode(NetMode.Concurrent, r822.Capabilities) == NetMode.OnDemand, "10EC:C822 Concurrent not forced to OnDemand");
+            Check(EffectiveMode(NetMode.Concurrent, r822.Capabilities) == NetMode.Concurrent, "10EC:C822 Concurrent changed");
+            Check(SameLaunch(BuildRadioLaunch(r822, 6, "", @"C:\run\sta.conf", false, false),
+                             "nekodrop-radio-rtl.exe", "6", "--width", "20", "--sta-config", @"C:\run\sta.conf"),
+                  "10EC:C822 launch args with a station");
             Check(EffectiveMode(NetMode.OnDemand, r822.Capabilities) == NetMode.OnDemand, "10EC:C822 OnDemand changed");
             Check(EffectiveMode(NetMode.Off, r822.Capabilities) == NetMode.Off, "10EC:C822 Off changed");
             Check(IsVendorProviderMatch(r822, "Realtek Semiconductor Corp."), "Realtek provider not matched for 10EC:C822");

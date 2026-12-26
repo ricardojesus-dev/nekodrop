@@ -1,0 +1,27 @@
+# The 3.6.5 engine (which holds the service) with Concurrent mode on the RTL8822CE.
+name: rtl8822ce
+on:
+  workflow_dispatch:
+  push:
+    branches: [rtl8822ce-concurrent-3.6.5]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --manifest-path rust\Cargo.toml --locked -p nekodrop-service
+  engine:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the engine
+        run: cargo build --manifest-path rust\Cargo.toml --release --locked -p nekodrop-engine
+      - run: .\rust\target\release\nekodrop-engine.exe --selftest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine
+          path: rust/target/release/nekodrop-engine.exe
+          if-no-files-found: error
+          retention-days: 14
