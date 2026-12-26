@@ -315,7 +315,7 @@ struct RtlConcurrent::Impl final : RtlAir {
       }
       return false;
     }
-    if (now - leave_at < kLeaveUs) return false;
+    if (now < leave_at + kLeaveUs) return false;
     const uint64_t t0 = clock_us();
     try {
       const std::lock_guard<std::mutex> lock(card);
