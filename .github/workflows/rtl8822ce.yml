@@ -16,8 +16,8 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
-      - name: Build the engine
-        run: cargo build --manifest-path rust\Cargo.toml --release --locked -p nekodrop-engine
+      - name: Build the engine as the installer does, with the same shared features
+        run: .\scripts\build-rust-client.ps1
       - run: .\rust\target\release\nekodrop-engine.exe --selftest
       - uses: actions/upload-artifact@v4
         with:
