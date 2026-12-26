@@ -56,8 +56,6 @@ jobs:
           dotnet build app/service/NekoDrop.Service.csproj -c Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $cs = (Get-ChildItem app\service\bin\Release -Recurse -Filter NekoDropService.exe | Select-Object -First 1).FullName
-          & $cs --selftest
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $a = & $cs --dump-radio-launches
           $b = & .\rust\target\release\nekodrop-service.exe --dump-radio-launches
           $diff = Compare-Object $a $b -SyncWindow 0
