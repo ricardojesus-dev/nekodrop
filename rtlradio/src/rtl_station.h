@@ -80,7 +80,7 @@ public:
     uint64_t rx = 0, rx_opened = 0, rx_bad_mic = 0, rx_no_key = 0, rx_replay = 0, rx_repeat = 0;
   };
   const Stats &stats() const { return _stats; }
-  int signal_dbm() const { return _signal; }
+  int signal_dbm() const { return static_cast<int>(_signal); }
   RtlRate data_rate() const;
 
 private:
@@ -106,7 +106,7 @@ private:
   uint64_t _rx_pn[17] = {}, _rx_group_pn[4] = {}; /* by TID, 16 = management */
   uint16_t _tx_seq = 0;
   int32_t _last_seq[18] = {}; /* by TID, 16 = management, 17 = data without QoS */
-  int _signal = 0;            /* smoothed dBm; 0 = not heard yet */
+  double _signal = 0;         /* smoothed dBm; 0 = not heard yet */
   unsigned _level = 1;
   std::deque<Held> _held;
   std::deque<Rx> _ready;

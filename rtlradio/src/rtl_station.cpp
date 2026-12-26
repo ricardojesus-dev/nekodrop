@@ -74,7 +74,7 @@ RtlRate RtlStation::data_rate() const {
 
 void RtlStation::note_signal(int dbm) {
   if (dbm >= 0 || dbm <= -109) return; /* no PHY status came with the frame */
-  _signal = _signal ? (_signal * 7 + dbm) / 8 : dbm;
+  _signal = _signal < 0 ? (_signal * 7 + dbm) / 8 : dbm;
   while (_level + 1 < kLevelCount && _signal >= kLevels[_level + 1].dbm) _level++;
   while (_level > 0 && _signal < kLevels[_level].dbm - kStepDownDb) _level--;
 }
