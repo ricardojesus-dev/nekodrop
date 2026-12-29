@@ -163,6 +163,11 @@ struct SendOptions {
   bool short_guard = false;
 };
 
+/* The chip takes a transfer that fills its last USB packet as unfinished and
+ * loses the frame, so eight bytes go between the descriptor and that frame. */
+constexpr size_t kUsbPacketBytes = 512;
+constexpr size_t kTxPaddingBytes = 8;
+
 /* The descriptor and `frame`, as the bulk OUT endpoint of `queue` takes them. */
 inline void build_transfer(std::span<const uint8_t> frame, Queue queue,
                            const SendOptions &options,
@@ -174,7 +179,9 @@ inline void build_transfer(std::span<const uint8_t> frame, Queue queue,
   const bool group = frame.size() > 4 && (frame[4] & 1);
   /* Owned by the chip, first and last segment. */
   d[3] = static_cast<uint8_t>(0x80 | 0x08 | 0x04 | (group ? 0x01 : 0));
-  store32(d + 4, static_cast<uint32_t>(queue) << 8 | 1u << 6 /* no A-MPDU */);
+  const bool padded = (kTxDescriptorBytes + frame.size()) % kUsbPacketBytes == 0;
+  store32(d + 4, static_cast<uint32_t>(queue) << 8 | 1u << 6 /* no A-MPDU */ |
+                     (padded ? 1u << 26 : 0) /* in units of 8 bytes */);
   const uint32_t sequence =
       frame.size() >= kHeaderBytes ? load16(&frame[22]) >> 4 : 0;
   store32(d + 12, sequence << 16);
@@ -191,6 +198,7 @@ inline void build_transfer(std::span<const uint8_t> frame, Queue queue,
   uint16_t sum = 0;
   for (size_t i = 0; i < kTxDescriptorBytes; i += 2) sum ^= load16(d + i);
   store16(d + 28, sum);
+  if (padded) out.resize(kTxDescriptorBytes + kTxPaddingBytes, 0);
   out.insert(out.end(), frame.begin(), frame.end());
 }
 

@@ -276,6 +276,18 @@ void test_transmit_descriptor() {
   CHECK(out[3] == 0x8d);
   CHECK(load32(&out[4]) == (0x12u << 8 | 1u << 6));
   CHECK(load32(&out[16]) == (1u << 8 | 1u << 10 | 8));
+
+  /* No transfer ends with a full USB packet. */
+  for (size_t size = 24; size < 1600; size++) {
+    const std::vector<uint8_t> f(size, 0x5a);
+    build_transfer(f, Queue::Data, options, out);
+    const size_t start = 32 + (load32(&out[4]) >> 26) * 8;
+    CHECK(out.size() % 512 != 0 && start == (size % 512 == 480 ? 40u : 32u));
+    CHECK(out.size() == start + size && std::equal(f.begin(), f.end(), out.begin() + start));
+    sum = 0;
+    for (size_t i = 0; i < 32; i += 2) sum ^= load16(&out[i]);
+    CHECK(sum == 0);
+  }
 }
 
 /* One received frame as the chip sends it, padded for a next one. */
