@@ -171,6 +171,8 @@ impl Supervisor {
                 }
                 self.lock().rt.unclean = false;
             }
+            // A card whose driver was never changed has no Windows Wi-Fi to restore.
+            if !c.profile.proxy_inf_name.is_empty() {
             let hw = self.hw.clone();
             let inner = self.inner.clone();
             let task = self.hw.background(Box::new(move || {
@@ -189,6 +191,7 @@ impl Supervisor {
                 }
             }));
             *self.reconnect.lock().unwrap_or_else(|e| e.into_inner()) = task;
+            }
             }
         }
         let mut s = self.lock();

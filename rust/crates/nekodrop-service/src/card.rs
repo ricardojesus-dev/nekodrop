@@ -383,6 +383,24 @@ pub fn restart(instance_id: &str) -> Result<bool, CardError> {
     restart_platform(instance_id)
 }
 
+/// Whether `profile` is a USB card a radio plugin drives on the driver it already has
+/// (`"driver": "none"`): it is set aside for AirDrop, Windows does not use it.
+fn is_dedicated(profile: &AdapterProfile) -> bool {
+    profile.bus == RadioBusKind::Usb && profile.proxy_inf_name.is_empty()
+}
+
+/// The profile automatic matching gives `instance_id`. With a dedicated card's plugin
+/// installed no other card is ever taken: while that card is unplugged there is no
+/// AirDrop, and the built-in card goes on serving Windows.
+fn automatic_profile(instance_id: &str, plugins: &[AdapterProfile]) -> Option<AdapterProfile> {
+    if plugins.iter().any(is_dedicated) {
+        return card_catalog::match_profile(plugins, instance_id)
+            .filter(|p| is_dedicated(p))
+            .cloned();
+    }
+    match_active(instance_id).or_else(|| card_catalog::match_profile(plugins, instance_id).cloned())
+}
+
 /// Finds the active card to drive: catalog match first, then user's manual selection.
 pub fn find_with_plugins(
     instance_id: Option<&str>,
@@ -994,9 +1012,13 @@ mod platform {
                 if instance_id.is_none() && is_usb_interface_child(&id) {
                     continue;
                 }
-                if let Some(profile) =
+                // A named node is looked up as what it is, whatever would be chosen.
+                let profile = if instance_id.is_none() {
+                    automatic_profile(&id, plugins)
+                } else {
                     match_active(&id).or_else(|| card_catalog::match_profile(plugins, &id).cloned())
-                {
+                };
+                if let Some(profile) = profile {
                     // A composite USB adapter (RTL8821CU 0BDA:C820): drive its Wi-Fi
                     // function (USB interface MI_02), not the composite parent.
                     let card = match rtl8821cu_function(set, &profile) {
@@ -1520,6 +1542,30 @@ mod tests {
             pick_vendor_inf(&infs, &profile),
             r"C:\Windows\INF\oem11.inf"
         );
+    }
+
+    #[test]
+    fn a_dedicated_usb_card_is_the_only_one_taken() {
+        const BUILT_IN: &str = r"PCI\VEN_10EC&DEV_C822&SUBSYS_C12317AA\1";
+        const STICK: &str = r"USB\VID_0BDA&PID_8178\00E04C000001";
+        let plugins = |driver: &str| {
+            let json = format!(
+                r#"{{"api":1,"id":"org.example.stick","name":"Stick","version":"1.0.0",
+                "entry":{{"exe":"radio.exe"}},
+                "hardware":[{{"bus":"usb","vid":"0BDA","pid":"8178","driver":"{driver}"}}]}}"#
+            );
+            card_catalog::profiles_from_radio_plugin(
+                &nekodrop_contracts::radio_manifest::RadioPluginManifest::parse(&json).unwrap(),
+            )
+        };
+        assert!(automatic_profile(BUILT_IN, &[]).is_some());
+        assert!(automatic_profile(STICK, &[]).is_none());
+        // A plugin whose card is taken from Windows and given back stands beside the rest.
+        assert!(automatic_profile(BUILT_IN, &plugins("winusb")).is_some());
+        assert!(automatic_profile(STICK, &plugins("winusb")).is_some());
+
+        assert!(automatic_profile(BUILT_IN, &plugins("none")).is_none());
+        assert!(automatic_profile(STICK, &plugins("none")).is_some());
     }
 
     #[test]

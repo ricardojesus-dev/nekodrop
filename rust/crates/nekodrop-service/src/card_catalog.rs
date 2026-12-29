@@ -235,6 +235,8 @@ pub struct PluginLaunchMeta {
     pub exe_path: Option<String>,
     pub args: Vec<String>,
     pub structured_events: bool,
+    /// The channels the radio can listen on; empty for any.
+    pub channels: Vec<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -907,6 +909,7 @@ pub fn profiles_from_radio_plugin(manifest: &RadioPluginManifest) -> Vec<Adapter
                     exe_path: None,
                     args: manifest.entry.args.clone(),
                     structured_events,
+                    channels: manifest.capabilities.channels.clone(),
                 }),
             }
         })

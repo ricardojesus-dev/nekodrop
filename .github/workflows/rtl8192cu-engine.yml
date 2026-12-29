@@ -1,0 +1,29 @@
+# The engine (which holds the service) that leaves the built-in card alone when a
+# radio plugin has a USB card for itself.
+name: rtl8192cu-engine
+on:
+  workflow_dispatch:
+  push:
+    branches: [rtl8192cu-usb-radio]
+    paths: ['rust/**', '.github/workflows/rtl8192cu-engine.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --manifest-path rust\Cargo.toml --locked -p nekodrop-service
+  engine:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the engine as the installer does, with the same shared features
+        run: .\scripts\build-rust-client.ps1
+      - run: .\rust\target\release\nekodrop-engine.exe --selftest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine
+          path: rust/target/release/nekodrop-engine.exe
+          if-no-files-found: error
+          retention-days: 14

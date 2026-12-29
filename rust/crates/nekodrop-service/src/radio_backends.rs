@@ -432,6 +432,15 @@ pub fn chip_channel_for(chip: ChipKind, channel: i32, country: Option<&str>) -> 
     }
 }
 
+/// `channel`, or the first one a radio plugin declares when it cannot listen on that.
+pub fn plugin_channel(profile: &AdapterProfile, channel: i32) -> i32 {
+    let channels = profile.plugin_launch.as_ref().map_or(&[][..], |p| &p.channels);
+    match channels.first() {
+        Some(&first) if !channels.iter().any(|&c| i32::from(c) == channel) => first.into(),
+        _ => channel,
+    }
+}
+
 /// The experimental Settings options a card's radio (or `awdld` beside it) acts on.
 pub fn supported_options(profile: &AdapterProfile) -> RadioOptions {
     let caps = &profile.capabilities;
@@ -1679,6 +1688,24 @@ mod tests {
                 assert_eq!(is_be201(&p) || sup.contains(RadioOptions::HIGH_THROUGHPUT), has("--he80"));
             }
         }
+    }
+
+    #[test]
+    fn plugin_starts_on_a_channel_it_declares() {
+        let profile = |channels: &str| {
+            let json = format!(
+                r#"{{"api":1,"id":"org.example.usb-24","name":"USB 2.4 GHz","version":"1.0.0",
+                "entry":{{"exe":"radio.exe"}},
+                "hardware":[{{"bus":"usb","vid":"0BDA","pid":"8178","driver":"none"}}],
+                "capabilities":{{"protocol":"npp-radio-v1"{channels}}}}}"#
+            );
+            profiles_from_radio_plugin(&RadioPluginManifest::parse(&json).unwrap()).remove(0)
+        };
+        let only_6 = profile(r#","channels":[6]"#);
+        assert_eq!(plugin_channel(&only_6, 149), 6);
+        assert_eq!(plugin_channel(&only_6, 6), 6);
+        assert_eq!(plugin_channel(&profile(""), 149), 149);
+        assert_eq!(plugin_channel(&builtin_profiles()[0], 44), 44);
     }
 
     #[test]

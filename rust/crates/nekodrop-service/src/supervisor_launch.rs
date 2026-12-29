@@ -242,6 +242,7 @@ impl Supervisor {
             },
             Some(&cfg.country),
         );
+        let ch = radio_backends::plugin_channel(&c.profile, ch);
         let mut start = RadioStart::new(c.profile.clone(), ch);
         start.instance_id = Some(c.instance_id.clone());
         start.country = cfg.country;
