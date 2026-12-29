@@ -86,6 +86,7 @@ pub const KNOWN_SETTINGS_KEYS: &[&str] = &[
     "MtaRelayKeepLocal",
     "SkipVersion",
     "WarmStandby",
+    "Quiet",
 ];
 
 /// One relay rule as stored in `Settings.RelayRules` ("files from X go on to Y").
@@ -190,6 +191,9 @@ pub struct Settings {
     pub skip_version: String,
     /// Optional WebView2 warm-standby toggle (keeps WebView2 alive instead of idle teardown).
     pub warm_standby: bool,
+    /// No tray icon, drag panel or notices of what went well: the app shows
+    /// itself only when it is started on purpose.
+    pub quiet: bool,
 }
 
 impl Default for Settings {
@@ -264,6 +268,7 @@ impl Default for Settings {
             mta_relay_keep_local: false,
             skip_version: String::new(),
             warm_standby: false,
+            quiet: false,
         }
     }
 }

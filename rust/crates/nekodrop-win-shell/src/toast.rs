@@ -5,6 +5,7 @@ use crate::contract::ToastPayload;
 use crate::shell_reg::{register_identity, register_protocol, AUMID};
 use nekodrop_core::media_and_folders::MediaTypes;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows::core::HSTRING;
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::UI::Notifications::{
@@ -302,7 +303,25 @@ pub fn build_toast_xml(payload: &ToastPayload) -> (String, Option<String>, Optio
     }
 }
 
+static QUIET: AtomicBool = AtomicBool::new(false);
+
+/// Quiet mode keeps only what needs an answer or went wrong.
+pub fn set_quiet(on: bool) {
+    QUIET.store(on, Ordering::Relaxed);
+}
+
+pub fn quiet() -> bool {
+    QUIET.load(Ordering::Relaxed)
+}
+
+fn silenced(payload: &ToastPayload, quiet: bool) -> bool {
+    quiet && !matches!(payload, ToastPayload::Ask { .. } | ToastPayload::Done { .. })
+}
+
 pub fn show_toast(payload: &ToastPayload) -> Option<String> {
+    if silenced(payload, quiet()) {
+        return None;
+    }
     if let Ok(exe) = std::env::current_exe() {
         register_protocol(&exe.to_string_lossy());
     }
@@ -357,6 +376,19 @@ fn show_xml(xml: &str, tag: Option<&str>) -> Option<String> {
         Ok(setting) => blocked_reason(setting).map(str::to_string),
         Err(_) => None,
     }
+}
+
+#[test]
+fn quiet_mode_keeps_questions_and_failures() {
+    let text = String::new;
+    let ask = ToastPayload::Ask {
+        id: text(), sender: text(), what: text(), protocol: text(), hero_image_path: None, allow_always: true,
+        title_text: text(), accept_label: text(), always_accept_label: text(), decline_label: text(),
+    };
+    let failed = ToastPayload::Done { id: text(), title: text(), body: text(), folder: None };
+    let copied = ToastPayload::Copied { title: text(), body: text() };
+    assert!(!silenced(&ask, true) && !silenced(&failed, true));
+    assert!(silenced(&copied, true) && !silenced(&copied, false));
 }
 
 #[test]

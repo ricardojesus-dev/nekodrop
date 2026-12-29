@@ -1,0 +1,31 @@
+# The desktop app with quiet mode: nothing on screen unless it is asked for.
+name: quiet-app
+on:
+  workflow_dispatch:
+  push:
+    branches: [quiet-app]
+    paths: ['rust/**', '.github/workflows/quiet-app.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --manifest-path rust\Cargo.toml --locked -p nekodrop-core -p nekodrop-win-shell -p nekodrop-gpui
+      # Needs Explorer's notification area, which a runner may not have.
+      - name: Show and hide a real tray icon
+        continue-on-error: true
+        run: cargo test --manifest-path rust\Cargo.toml --locked -p nekodrop-win-shell --lib tray:: -- --ignored --nocapture
+  app:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app as the installer does, with the same shared features
+        run: .\scripts\build-rust-client.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: rust/target/release/nekodrop-gpui.exe
+          if-no-files-found: error
+          retention-days: 14

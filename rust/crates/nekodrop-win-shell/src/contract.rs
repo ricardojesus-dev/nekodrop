@@ -631,6 +631,9 @@ pub struct ShellUiSnapshot {
     pub mode_notice: String,
     pub mode_requested: Option<String>,
     pub tray_icon_mode: String, // "auto" | "colour" | "mono"
+    /// Quiet mode with no window open. Filled by the frontend.
+    #[serde(skip)]
+    pub tray_hidden: bool,
     pub finder_look: bool,
     pub drag_float_enabled: bool,
     pub drag_float_dock: String, // "right" | "left" | "top" | "bottom" | "custom"
@@ -664,6 +667,7 @@ impl Default for ShellUiSnapshot {
             mode_notice: String::new(),
             mode_requested: None,
             tray_icon_mode: "auto".to_string(),
+            tray_hidden: false,
             finder_look: false,
             drag_float_enabled: true,
             drag_float_dock: "right".to_string(),

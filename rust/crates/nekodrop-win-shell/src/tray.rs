@@ -527,6 +527,7 @@ pub struct TrayIconHost {
     last_tip: String,
     last_text_ms: u64,
     added: bool,
+    hidden: bool,
 }
 
 impl TrayIconHost {
@@ -545,6 +546,7 @@ impl TrayIconHost {
             last_tip: tip.clone(),
             last_text_ms: 0,
             added: false,
+            hidden: snapshot.tray_hidden,
         };
         host.add_icon(&tip);
         host
@@ -568,6 +570,9 @@ impl TrayIconHost {
     }
 
     fn add_icon(&mut self, tip: &str) {
+        if self.hidden {
+            return;
+        }
         let nid = self.make_nid((NIF_MESSAGE | NIF_ICON | NIF_TIP).0, Some(tip));
         unsafe {
             // TaskbarCreated is also sent for display changes. If the
@@ -582,7 +587,7 @@ impl TrayIconHost {
         if !self.added {
             self.add_icon(&self.last_tip.clone());
         }
-        self.added
+        self.added || self.hidden
     }
 
     pub fn re_add_after_explorer_restart(&mut self) -> bool {
@@ -592,7 +597,15 @@ impl TrayIconHost {
 
     /// Returns true when the host must start its registration retry timer.
     pub fn update(&mut self, snapshot: &ShellUiSnapshot, now_ms: u64, progress: bool) -> bool {
-        let was_added = self.added;
+        let revealed = self.hidden && !snapshot.tray_hidden;
+        self.hidden = snapshot.tray_hidden;
+        if self.hidden {
+            self.unregister();
+        } else if revealed {
+            self.add_icon(&self.last_tip.clone());
+        }
+        // An icon that should have appeared counts as lost, so it is retried.
+        let was_added = self.added || revealed;
         let new_mono = chosen(&snapshot.tray_icon_mode);
         let (new_state, label) = tray_receive_status(snapshot);
         let mut state_changed = new_state != self.state || new_mono != self.monochrome;
@@ -608,7 +621,7 @@ impl TrayIconHost {
                 TrayReceiveState::Receiving | TrayReceiveState::Sending
             );
         if !tray_refresh_due(state_changed, progress, now_ms, self.last_text_ms) {
-            return false;
+            return registration_lost(was_added, self.added);
         }
         let mut flags = 0u32;
         if state_changed {
@@ -657,7 +670,7 @@ impl TrayIconHost {
         }
     }
 
-    pub fn remove(&mut self) {
+    fn unregister(&mut self) {
         use std::sync::atomic::Ordering;
         let _=TRAY_OWNER.compare_exchange(self.hwnd.0 as isize,0,Ordering::AcqRel,Ordering::Acquire);
         if self.added {
@@ -667,6 +680,10 @@ impl TrayIconHost {
             }
             self.added = false;
         }
+    }
+
+    pub fn remove(&mut self) {
+        self.unregister();
         if !self.current_icon.is_invalid() {
             unsafe {
                 let _ = DestroyIcon(self.current_icon);
@@ -830,6 +847,13 @@ mod transfer_icon_tests {
                 }
             }
         }
+        snap.tray_hidden = true;
+        assert!(!host.update(&snap, 2000, true));
+        assert!(!host.added && host.ensure_registered() && !host.added);
+        assert!(host.re_add_after_explorer_restart() && !host.added);
+        snap.tray_hidden = false;
+        assert!(!host.update(&snap, 2010, true));
+        assert!(host.added);
         host.remove();
         assert!(!host.added && host.current_icon.is_invalid());
         unsafe { DestroyWindow(hwnd).unwrap() };

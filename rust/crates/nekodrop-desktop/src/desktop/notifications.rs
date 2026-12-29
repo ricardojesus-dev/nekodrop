@@ -4,7 +4,7 @@
 use super::*;
 use nekodrop_core::media_and_folders::MediaTypes;
 use nekodrop_media::preview::{self, LinkPreview};
-use nekodrop_win_shell::{contract::ToastPayload, toast::show_toast};
+use nekodrop_win_shell::{contract::ToastPayload, toast::{quiet, show_toast}};
 
 pub(super) fn link(msg: &Value, paths: &[String], trusted: bool) -> String {
     if paths.len() > 1 {
@@ -144,6 +144,9 @@ pub(super) fn received(
     icon: Option<PathBuf>,
     trusted: bool,
 ) {
+    if quiet() {
+        return;
+    }
     tokio::spawn(async move {
         let mut result = LinkPreview {
             title: None,
@@ -179,6 +182,13 @@ pub(super) fn received(
         }
         let _ = show_toast(&payload(&item, token, folder, result));
     });
+}
+
+/// Nothing to do about it here: quiet mode leaves it out.
+pub(super) fn note(id: &str, title: String, body: String) {
+    if !quiet() {
+        done(id, title, body, None);
+    }
 }
 
 pub(super) fn done(id: &str, title: String, body: String, folder: Option<PathBuf>) {

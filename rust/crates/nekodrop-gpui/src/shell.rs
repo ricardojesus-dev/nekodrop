@@ -98,6 +98,10 @@ pub(super) fn snapshot(s: &Settings, state: &Snapshot) -> ShellUiSnapshot {
         ..Default::default()
     }
 }
+/// Quiet mode shows the tray icon only while one of our windows is open.
+fn native_view(s: &Settings, state: &Snapshot, open: bool) -> ShellUiSnapshot {
+    ShellUiSnapshot { tray_hidden: s.quiet && !open, ..snapshot(s, state) }
+}
 fn open_anchor(cx: &mut App) -> Result<WindowHandle<Anchor>, String> {
     let bounds = Bounds::centered(None, size(px(4.), px(4.)), cx);
     cx.open_window(
@@ -135,6 +139,7 @@ pub fn start(
     settings.finder_look = base.state.finder_look;
     settings.drag_float_window = false; // wait for the module-filtered snapshot
     L::use_lang(&settings.language);
+    nekodrop_win_shell::toast::set_quiet(settings.quiet);
     use nekodrop_win_shell::shell_reg;
     shell_reg::set_identity();
     if std::env::current_exe().is_ok_and(|exe| {
@@ -146,7 +151,7 @@ pub fn start(
     }
     let host = NativeHost::start_with_menu(
         settings.clone(),
-        snapshot(&settings, &base.state),
+        native_view(&settings, &base.state, false),
         move |e| {
             let _ = tx.send(e);
         },
@@ -178,6 +183,7 @@ async fn drive(
 ) {
     let mut visible = false;
     let mut looking = false;
+    let mut any_open = false;
     let mut prompt=None;
     let mut foreground = false;
     let mut main_was_open = false;
@@ -209,6 +215,7 @@ async fn drive(
                             }
                         }
                     }
+                    nekodrop_win_shell::toast::set_quiet(s.quiet);
                     settings = s
                 }
             }
@@ -216,8 +223,8 @@ async fn drive(
             // a Finder window on a background launch.
             finder_sync = ui.state.version != 0 && ui.state.finder_look != state.finder_look;
             settings.finder_look = state.finder_look;
-            settings.drag_float_window = state.options.get(preferences::FLOAT_OPTION).copied().unwrap_or(false);
-            host.update(settings.clone(), snapshot(&settings, &state));
+            settings.drag_float_window = !settings.quiet && state.options.get(preferences::FLOAT_OPTION).copied().unwrap_or(false);
+            host.update(settings.clone(), native_view(&settings, &state, any_open));
             if skin::changed(&ui.state, &state) && skin::activate(&state) {
                 let _ = cx.update(|cx| cx.refresh_windows());
             }
@@ -349,6 +356,12 @@ async fn drive(
                     if page==Send {ui.links_ui.close();}
                     cx.activate(true)
                 }
+                let open_now = crate::finder::is_open(cx)
+                    || cx.windows().iter().any(|h| h.downcast::<Ui>().is_some());
+                if open_now != any_open {
+                    any_open = open_now;
+                    host.update(settings.clone(), native_view(&settings, &ui.state, any_open));
+                }
                 let now = crate::finder::is_open(cx) || cx
                     .windows()
                     .iter()
@@ -461,6 +474,15 @@ fn hex_digit(c: u8) -> Option<u8> {
 mod transfer_tests {
     use super::{Settings, Snapshot, json, snapshot};
     use nekodrop_win_shell::tray::{TrayReceiveState::*, tray_receive_status};
+    #[test]
+    fn quiet_mode_hides_the_tray_icon_only_without_a_window() {
+        let state = Snapshot::default();
+        let mut settings = Settings::default();
+        assert!(!super::native_view(&settings, &state, false).tray_hidden);
+        settings.quiet = true;
+        assert!(super::native_view(&settings, &state, false).tray_hidden);
+        assert!(!super::native_view(&settings, &state, true).tray_hidden);
+    }
     #[test]
     fn settings_do_not_hold_the_radio_but_returning_to_radar_does() {
         use super::{Page::*, discovery_panel, navigation};

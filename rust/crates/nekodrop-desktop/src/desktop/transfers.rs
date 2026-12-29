@@ -1118,7 +1118,7 @@ impl Transfers {
                         }
                     }
                 } else if !self.foreground && !cfg!(test) && field(msg, "reason") != "cancelled" {
-                    notifications::done(&req.token, L::f("done.lost", &[&sender]), field(msg, "reason").into(), None);
+                    notifications::note(&req.token, L::f("done.lost", &[&sender]), field(msg, "reason").into());
                 }
                 self.clear_request(id);
             }
@@ -1237,7 +1237,7 @@ impl Transfers {
                                 };
                                 notifications::done(id, title, body, folder);
                             }
-                            (None, "sent") => notifications::done(id, L::f("done.sent", &[&p.name]), summary, None),
+                            (None, "sent") => notifications::note(id, L::f("done.sent", &[&p.name]), summary),
                             (None, "partial") => notifications::done(id, L::t("send.partialTitle"), detail(), None),
                             (None, "failed") => notifications::done(id, L::t("send.failedTitle"), detail(), None),
                             _ => {}
