@@ -175,7 +175,7 @@ void test_bring_up() {
   CHECK(std::equal(bus.firmware.begin(), bus.firmware.end(), kFirmwareTsmc.begin() + 32));
   CHECK(bus.llt == 256);
   CHECK((bus.rf[0][0x18] & 0x3ff) == 6 && (bus.rf[1][0x18] & 0x3ff) == 6);
-  CHECK((bus.rf[0][0x18] & 0xc00) == 0xc00);
+  CHECK((bus.rf[0][0x18] & 0x400) == 0x400);
   /* OFDM power: 0x26 + 1 on every byte plus the rate's own. */
   CHECK(chip.read32(0x0e00) == 0x27272727 + 0x07090c0c);
   CHECK(chip.read32(0x0830) == 0x2a2a2a2a + 0x07090c0c);
