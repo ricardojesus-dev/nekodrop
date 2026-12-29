@@ -1,0 +1,11 @@
+{
+  "api": 1,
+  "id": "nekodrop-rtl8192cu",
+  "name": "Realtek",
+  "version": "0.1.0",
+  "entry": { "exe": "nekodrop-radio-rtl8192cu.exe" },
+  "hardware": [
+    { "bus": "usb", "vid": "0BDA", "pid": "8178", "driver": "none", "chipName": "RTL8192CU (USB, AirDrop only)", "concurrent": false }
+  ],
+  "capabilities": { "awdl": true, "band24ghz": true, "channels": [6], "protocol": "npp-radio-v1" }
+}
