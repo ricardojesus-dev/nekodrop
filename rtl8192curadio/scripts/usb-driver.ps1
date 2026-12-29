@@ -159,7 +159,7 @@ function Get-Service-Of($device) {
 }
 
 try {
-  $found = Get-Adapter
+  $found = @(Get-Adapter)
   if ($found.Count -ne 1) { throw "found $($found.Count) adapters with $HardwareId, expected one" }
   $id = $found[0].InstanceId
   Write-Step "$id is on $(Get-Service-Of $found[0]) ($($found[0].FriendlyName))"
@@ -175,7 +175,7 @@ try {
     Write-Step ("restarted: " + (($restart | Where-Object { "$_".Trim() }) -join ' / '))
   }
   Start-Sleep -Seconds 2
-  $now = Get-Adapter
+  $now = @(Get-Adapter)
   Write-Step "now on $(Get-Service-Of $now[0]), class $($now[0].Class), status $($now[0].Status)"
   $ok = ((Get-Service-Of $now[0]) -eq 'WINUSB') -ne [bool]$Restore
   Write-Step $(if ($ok) { 'OK' } else { 'FAILED' })
