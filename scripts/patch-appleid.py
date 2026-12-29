@@ -1071,3 +1071,133 @@ if SMS_MARK not in text:
     text = text.replace(old, new, 1)
     path.write_text(text, encoding='utf-8')
     print('appleid: text message codes use /verify/phone, else a device code')
+
+# gsa.rs: name the app that signs in (#838). Since 2026-12-25 GrandSlam answers
+# an "init" that names no app with -20970, "Your account information was entered
+# incorrectly", whatever the address: it does not look the account up. Any name
+# works, so it is our own, and only the two password steps send it.
+APP_MARK = 'nekodrop: names the app (#838)'
+path = pathlib.Path(sys.argv[1]) / 'crates' / 'appleid' / 'src' / 'gsa.rs'
+text = path.read_text(encoding='utf-8')
+if APP_MARK not in text:
+    for what, old, new in [
+        ('call()',
+         '''        .header("X-MMe-Client-Info", client_info())
+        .body(body)
+''',
+         '''        .header("X-MMe-Client-Info", client_info())
+        .headers(app_headers(&op))
+        .body(body)
+'''),
+        ('call() docs',
+         '''/// GrandSlam 요청(그 "Request" 사전)을 보내고 "Response" 사전, 또는 알려 준 오류를 돌려줍니다.
+''',
+         '''/// nekodrop: names the app (#838). What the password steps say they come from.
+fn app_headers(op: &str) -> reqwest::header::HeaderMap {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if matches!(op, "init" | "complete") {
+        for (name, value) in [("x-apple-client-app-name", "nekodrop"), ("x-apple-i-client-bundle-id", "io.github.nekodrop")] {
+            headers.insert(name, reqwest::header::HeaderValue::from_static(value));
+        }
+    }
+    headers
+}
+
+/// What Apple says to a password step without an address, so about no account:
+/// tells whether it accepts this PC and this app before anyone types a password.
+pub async fn check_access(anisette: &mut Anisette) -> Result<(), Fault> {
+    match password_round("", "", anisette).await {
+        // -80002, "Username is invalid": it got as far as looking for the account.
+        Err(Fault::Refused(-80002, _)) | Ok(_) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// -20970 comes before the password is looked at.
+fn explained(code: i64) -> &'static str {
+    if code == -20970 {
+        " Apple did not get to the password: check the e-mail address (or the phone number with its country code)."
+    } else {
+        ""
+    }
+}
+
+#[cfg(test)]
+mod nekodrop_app_name_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_password_steps_name_the_app() {
+        for op in ["init", "complete"] {
+            let headers = app_headers(op);
+            assert_eq!(headers["X-Apple-Client-App-Name"], "nekodrop");
+            assert_eq!(headers["X-Apple-I-Client-Bundle-Id"], "io.github.nekodrop");
+        }
+        assert!(app_headers("apptokens").is_empty());
+    }
+
+    #[test]
+    fn an_unknown_address_is_not_a_wrong_password() {
+        let said = Fault::Refused(-20970, "Entered incorrectly.".into()).to_string();
+        assert!(said.starts_with("Entered incorrectly. (-20970) Apple did not get to the password"));
+        assert_eq!(Fault::Refused(-22406, "Wrong.".into()).to_string(), "Wrong. (-22406)");
+    }
+}
+
+/// GrandSlam 요청(그 "Request" 사전)을 보내고 "Response" 사전, 또는 알려 준 오류를 돌려줍니다.
+'''),
+        ('Fault display',
+         '            Fault::Refused(code, message) => write!(f, "{message} ({code})"),\n',
+         '            Fault::Refused(code, message) => write!(f, "{message} ({code}){}", explained(*code)),\n'),
+    ]:
+        if text.count(old) != 1:
+            sys.exit(f'gsa.rs: {what} moved; update patch-appleid.py (app name)')
+        text = text.replace(old, new, 1)
+    path.write_text(text, encoding='utf-8')
+    print('appleid: gsa.rs names the app in the password steps')
+
+# main.rs: "--check" asks Apple whether it accepts this PC and this app, without
+# an account. Exit code 0: yes, 3: refused, 1: no answer.
+path = pathlib.Path(sys.argv[1]) / 'crates' / 'appleid' / 'src' / 'main.rs'
+text = path.read_text(encoding='utf-8')
+if 'Some("--check")' not in text:
+    for what, old, new in [
+        ('the arguments',
+         '        Some("--refresh") => refresh(&out).await,\n',
+         '        Some("--refresh") => refresh(&out).await,\n        Some("--check") => check(&out).await,\n'),
+        ('the usage line', 'appleid --json | --refresh | --contacts"', 'appleid --json | --refresh | --contacts | --check"'),
+        ('SignedIn',
+         '/// 오류가 아닌 로그인의 끝.\n',
+         '''/// nekodrop: --check (#838). No account, no password; nothing is saved.
+async fn check(out: &Path) -> i32 {
+    let mut anisette = match Anisette::start(out).await {
+        Ok(a) => a,
+        Err(e) => {
+            say!("check: {e}");
+            return 1;
+        }
+    };
+    match gsa::check_access(&mut anisette).await {
+        Ok(()) => {
+            say!("check: Apple accepts this PC and this app ({})", gsa::client_profile_name());
+            0
+        }
+        Err(e @ gsa::Fault::Refused(..)) => {
+            say!("check: Apple refuses this PC or this app: {e}");
+            3
+        }
+        Err(e) => {
+            say!("check: {e}");
+            1
+        }
+    }
+}
+
+/// 오류가 아닌 로그인의 끝.
+'''),
+    ]:
+        if text.count(old) != 1:
+            sys.exit(f'main.rs: {what} moved; update patch-appleid.py (--check)')
+        text = text.replace(old, new, 1)
+    path.write_text(text, encoding='utf-8')
+    print('appleid: --check asks Apple without an account')

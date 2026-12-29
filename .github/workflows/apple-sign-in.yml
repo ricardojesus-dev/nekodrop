@@ -1,0 +1,39 @@
+# The Apple ID helpers, with the change that names the app at sign-in.
+name: apple-sign-in
+on:
+  workflow_dispatch:
+  push:
+    branches: [apple-sign-in]
+    paths: ['scripts/*appleid*', 'plugins/apple-id-plus/**', '.github/workflows/apple-sign-in.yml']
+permissions:
+  contents: read
+jobs:
+  helpers:
+    runs-on: windows-2025
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare the pinned sources
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc,i686-pc-windows-msvc && rustup default stable
+          if ($LASTEXITCODE) { throw 'Rust toolchain installation failed' }
+          ./scripts/fetch-deps.ps1 -WirDropOnly
+          ./scripts/build-appleid.ps1 -Phase Prepare -Stage build/apple
+      - name: Test the sign-in code
+        shell: pwsh
+        working-directory: third_party/WirDrop
+        run: |
+          cargo test --release --locked -p wirdrop-appleid
+          if ($LASTEXITCODE) { throw 'tests failed' }
+      - name: Test and build both helpers
+        shell: pwsh
+        run: ./scripts/build-appleid.ps1 -Phase Compile -Stage build/apple
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple-helpers
+          path: build/apple/
+          if-no-files-found: error
+          retention-days: 14
