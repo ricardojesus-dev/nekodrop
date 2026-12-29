@@ -1,0 +1,23 @@
+# The radio for USB adapters of the RTL8192CU family.
+name: rtl8192cu
+on:
+  workflow_dispatch:
+  push:
+    branches: [rtl8192cu-usb-radio]
+permissions:
+  contents: read
+jobs:
+  radio:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S rtl8192curadio -B build/rtl8192curadio -A x64
+      - run: cmake --build build/rtl8192curadio --config Release --parallel
+      - run: ctest --test-dir build/rtl8192curadio -C Release --output-on-failure
+      - run: build\rtl8192curadio\Release\nekodrop-radio-rtl8192cu.exe 36; if ($LASTEXITCODE -ne 64) { exit 1 } else { exit 0 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: radio
+          path: build/rtl8192curadio/Release/nekodrop-radio-rtl8192cu.exe
+          if-no-files-found: error
+          retention-days: 14
