@@ -16,7 +16,8 @@ jobs:
       # Needs Explorer's notification area, which a runner may not have.
       - name: Show and hide a real tray icon
         continue-on-error: true
-        run: cargo test --manifest-path rust\Cargo.toml --locked -p nekodrop-win-shell --lib tray:: -- --ignored --nocapture
+        run: |
+          cargo test --manifest-path rust\Cargo.toml --locked -p nekodrop-win-shell --lib tray:: -- --ignored --nocapture
   app:
     runs-on: windows-2025
     steps:
