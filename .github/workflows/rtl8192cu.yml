@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [rtl8192cu-usb-radio]
+    paths: ['rtl8192curadio/**', 'radiocommon/**', '.github/workflows/rtl8192cu.yml']
 permissions:
   contents: read
 jobs:

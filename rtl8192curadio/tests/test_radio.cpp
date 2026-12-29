@@ -198,6 +198,12 @@ void test_bring_up() {
   chip.stop();
   CHECK(chip.read16(0x06a2) == 0 && chip.read16(0x06a0) == 0);
 
+  /* Started again while powered, it keeps the packet memory it has. */
+  bus.set16(0x0008, 1u << 11);
+  chip.start(6, kFirmwareTsmc);
+  CHECK(bus.llt == 256);
+  CHECK((bus.rf[0][0x18] & 0x3ff) == 6 && chip.read16(0x06a4) == 0xffff);
+
   bool refused = false;
   try {
     chip.set_channel(36);

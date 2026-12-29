@@ -105,7 +105,6 @@ private:
   void read_efuse();
   void parse_efuse();
   void power_on();
-  void power_off();
   void reserve_queue_pages();
   void map_queues();
   void reset_8051();

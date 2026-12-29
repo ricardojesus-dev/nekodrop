@@ -311,64 +311,6 @@ void Chip::power_on() {
     write32(REG_FPGA0_XCD_RF_PARM, read32(REG_FPGA0_XCD_RF_PARM) & ~BIT(1));
 }
 
-void Chip::power_off() {
-  if (_info.high_power)
-    write32(REG_FPGA0_XCD_RF_PARM, read32(REG_FPGA0_XCD_RF_PARM) | BIT(1));
-
-  /* Let what is under way end. */
-  write8(REG_TXPAUSE, 0xff);
-  write32(REG_RXPKT_NUM, read32(REG_RXPKT_NUM) | RXPKT_NUM_RW_RELEASE_EN);
-  for (unsigned i = 0; i < 100; i++)
-    if (read32(REG_RXPKT_NUM) & RXPKT_NUM_RXDMA_IDLE) break;
-  write16(REG_RQPN_NPQ, 0);
-  write32(REG_RQPN, 0x80000000);
-  _bus.wait_us(2000);
-
-  /* Active to low power. */
-  for (unsigned i = 0; i < kMaxPolls && read32(0x5f8); i++) _bus.wait_us(10);
-  write8(REG_SYS_FUNC,
-         static_cast<uint8_t>(read8(REG_SYS_FUNC) & ~SYS_FUNC_BBRSTB));
-  _bus.wait_us(2);
-  write8(REG_SYS_FUNC,
-         static_cast<uint8_t>(read8(REG_SYS_FUNC) & ~SYS_FUNC_BB_GLB_RSTN));
-  write8(REG_CR, CR_HCI_TXDMA_ENABLE | CR_HCI_RXDMA_ENABLE);
-  write8(REG_CR + 1, static_cast<uint8_t>(read8(REG_CR + 1) & ~BIT(1)));
-  write8(REG_DUAL_TSF_RST, read8(REG_DUAL_TSF_RST) | DUAL_TSF_TX_OK);
-
-  write8(REG_RF_CTRL, 0x00);
-  /* The firmware is stopped by holding its processor in reset. */
-  write16(REG_SYS_FUNC,
-          static_cast<uint16_t>(read16(REG_SYS_FUNC) & ~SYS_FUNC_CPU_ENABLE));
-  write8(REG_MCU_FW_DL, 0x00);
-
-  /* To the state the card emulation starts from. */
-  write8(REG_LEDCFG2,
-         static_cast<uint8_t>(read8(REG_LEDCFG2) & ~LEDCFG2_DPDT_SELECT));
-  write8(REG_APS_FSMCO + 1, read8(REG_APS_FSMCO + 1) | BIT(1));
-  unsigned i;
-  for (i = kMaxPolls; i; i--) {
-    if (!(read8(REG_APS_FSMCO + 1) & BIT(1))) break;
-    _bus.wait_us(10);
-  }
-  if (!i) _log("the chip's MAC does not switch off");
-  write8(REG_SYS_ISO_CTRL, read8(REG_SYS_ISO_CTRL) | SYS_ISO_ANALOG_IPS);
-  write8(REG_LDOA15_CTRL,
-         static_cast<uint8_t>(read8(REG_LDOA15_CTRL) & ~LDOA15_ENABLE));
-
-  /* And off. */
-  write8(REG_APS_FSMCO + 3, 0x20);
-  uint8_t state = read8(REG_APS_FSMCO + 1);
-  state = static_cast<uint8_t>((state & ~BIT(4)) | BIT(3));
-  write8(REG_APS_FSMCO + 1, state);
-  write8(REG_APS_FSMCO + 1, read8(REG_APS_FSMCO + 1) | BIT(7));
-  write8(REG_GPIO_INTM + 2, read8(REG_GPIO_INTM + 2) | BIT(0));
-
-  const uint8_t reserved = read8(REG_RSV_CTRL + 1);
-  write8(REG_RSV_CTRL + 1, static_cast<uint8_t>(reserved & ~BIT(0)));
-  write8(REG_RSV_CTRL + 1, reserved | BIT(0));
-  write8(REG_RSV_CTRL, 0x0e);
-}
-
 /* ----------------------------------------------- queues and firmware */
 
 void Chip::reserve_queue_pages() {
@@ -987,26 +929,13 @@ void Chip::disable_rf() {
 }
 
 void Chip::start(uint8_t channel, std::span<const uint8_t> firmware) {
-  /* A chip that something else left running starts over from off, so that
-   * every start is the same. */
-  const uint8_t control = read8(REG_CR);
-  if (control != 0xea && (read16(REG_SYS_CLKR) & SYS_CLK_MAC_CLK_ENABLE)) {
-    _log("the chip was left running; switching it off first");
-    power_off();
-    /* From off to where power_on() starts. */
-    write8(REG_RSV_CTRL, 0x0);
-    write8(REG_APS_FSMCO + 1, static_cast<uint8_t>(read8(REG_APS_FSMCO + 1) &
-                                                   ~(BIT(3) | BIT(7))));
-    write8(REG_GPIO_INTM + 2,
-           static_cast<uint8_t>(read8(REG_GPIO_INTM + 2) & ~BIT(0)));
-    write8(REG_APS_FSMCO + 1, static_cast<uint8_t>(read8(REG_APS_FSMCO + 1) &
-                                                   ~(BIT(3) | BIT(4))));
-    _bus.wait_us(10000);
-  }
-
+  /* What the last run set up in a chip that is still powered stays: its
+   * packet memory may not be laid out anew under a running MAC. */
+  const bool running = read8(REG_CR) != 0xea &&
+                       (read16(REG_SYS_CLKR) & SYS_CLK_MAC_CLK_ENABLE) != 0;
   power_on();
   _started = true;
-  reserve_queue_pages();
+  if (!running) reserve_queue_pages();
   map_queues();
   write16(REG_TRXFF_BNDY + 2, kRxBoundary);
   load_firmware(firmware);
@@ -1023,15 +952,17 @@ void Chip::start(uint8_t channel, std::span<const uint8_t> firmware) {
   write32(REG_FPGA0_XAB_RF_SW_CTRL, value);
   write32(REG_FPGA0_XA_RF_INT_OE, 0x66f60210);
 
-  constexpr uint8_t kBoundary = kTxPages + 1;
-  write8(REG_TXPKTBUF_BCNQ_BDNY, kBoundary);
-  write8(REG_TXPKTBUF_MGQ_BDNY, kBoundary);
-  write8(REG_TXPKTBUF_WMAC_LBK_BF_HD, kBoundary);
-  write8(REG_TRXFF_BNDY, kBoundary);
-  write8(REG_TDECTRL + 1, kBoundary);
+  if (!running) {
+    constexpr uint8_t kBoundary = kTxPages + 1;
+    write8(REG_TXPKTBUF_BCNQ_BDNY, kBoundary);
+    write8(REG_TXPKTBUF_MGQ_BDNY, kBoundary);
+    write8(REG_TXPKTBUF_WMAC_LBK_BF_HD, kBoundary);
+    write8(REG_TRXFF_BNDY, kBoundary);
+    write8(REG_TDECTRL + 1, kBoundary);
+    init_llt();
+  }
   write8(REG_PBP, PBP_PAGE_SIZE_128 << PBP_PAGE_SIZE_RX_SHIFT |
                       PBP_PAGE_SIZE_128 << PBP_PAGE_SIZE_TX_SHIFT);
-  init_llt();
   usb_quirks();
 
   write8(REG_RX_DRVINFO_SZ, 4); /* signal strength, in units of 8 bytes */
@@ -1113,8 +1044,9 @@ void Chip::stop() {
   write16(REG_RXFLTMAP0, 0x0000);
   write16(REG_RXFLTMAP1, 0x0000);
   write16(REG_RXFLTMAP2, 0x0000);
+  /* It stays powered, but silent and deaf: switched off, it would leave the
+   * USB bus and come back as if plugged in again. */
   disable_rf();
-  power_off();
 }
 
 /* ------------------------------------------------------------ in use */

@@ -412,11 +412,12 @@ int test_tx(Radio &radio, const Options &options) {
     const char *text;
     uint8_t rate;
     size_t frame_bytes; /* 0: as short as it is */
-    uint64_t sent = 0, answers = 0;
+    uint64_t sent = 0, direct = 0, acks = 0, answers = 0;
   };
   /* 480 bytes make a transfer of exactly one USB packet. */
   Way ways[] = {{"1M", kRate1M, 0},
                 {"6M", kRate6M, 0},
+                {"6M, 472 bytes", kRate6M, 472},
                 {"6M, 480 bytes", kRate6M, 480},
                 {"24M", kRate24M, 0},
                 {"MCS4", kRateMcs0 + 4, 0}};
@@ -433,6 +434,7 @@ int test_tx(Radio &radio, const Options &options) {
     if (!std::equal(own.begin(), own.end(), r.frame.begin() + 4)) return;
     if (r.frame[0] == 0xd4) {
       acks++;
+      ways[way].acks++;
       return;
     }
     if (r.frame.size() < 36) return;
@@ -478,16 +480,18 @@ int test_tx(Radio &radio, const Options &options) {
     send.retries = options.retries;
     if (radio.send(frame, send)) {
       w.sent++;
+      w.direct += to != kEveryone;
       direct += to != kEveryone;
     } else {
       refused++;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
   }
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
   radio.stop();
   for (const Way &w : ways)
-    say("  %-14s %llu sent, %llu answers", w.text, w.sent, w.answers);
+    say("  %-14s %llu sent, %llu answers; %llu of %llu to one station acknowledged",
+        w.text, w.sent, w.answers, w.acks, w.direct);
   say("%llu frames for us, %llu%% of them repeats; %llu acknowledgements heard for "
       "%llu frames to one station; %llu refused, %llu failed on USB",
       for_us, for_us ? repeats * 100 / for_us : 0, acks, direct, refused,
