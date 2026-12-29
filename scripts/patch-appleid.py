@@ -1202,53 +1202,72 @@ async fn check(out: &Path) -> i32 {
     path.write_text(text, encoding='utf-8')
     print('appleid: --check asks Apple without an account')
 
-# gsa.rs: right after a verification code GrandSlam can answer the second
-# password step with -332000, "Error Description not available", though it took
-# both the password and the code. Wait and ask again, as after a 503, but only
-# three times; and log which step was refused.
-SETTLE_MARK = 'nekodrop: -332000 after the code'
+# gsa.rs: a PC that asks GrandSlam again too soon is told -90010, "This action
+# cannot be completed at this time", or -332000, "Error Description not
+# available", whatever the account (seen without one, too, over a minute after
+# the last answer). The step after a verification code asks again within
+# seconds, so wait there; elsewhere say so and stop, as asking more prolongs it.
+LIMIT_MARK = 'nekodrop: asked again too soon'
 path = pathlib.Path(sys.argv[1]) / 'crates' / 'appleid' / 'src' / 'gsa.rs'
 text = path.read_text(encoding='utf-8')
-if SETTLE_MARK not in text:
+if LIMIT_MARK not in text:
     for what, old, new in [
-        ('the second password step',
-         '            Err(e @ (Fault::Busy(..) | Fault::Unreachable(_))) => {\n                let Some(wait) = after_verification_wait',
-         '            Err(e @ (Fault::Busy(..) | Fault::Unreachable(_) | Fault::Refused(NOT_SETTLED, _))) => {\n                let Some(wait) = after_verification_wait'),
-        ('after_verification_wait',
-         '''    DELAYS.get(tries as usize).and_then(|&delay| retry_delay(error, delay))
+        ('the check in call()',
+         '    check(&response)?;\n    Ok(response)\n}\n',
+         '''    if let Err(e) = check(&response) {
+        crate::log_line(&format!("gsa {op} ({}): {}", client_profile_name(), e.brief()));
+        if let e @ Fault::Busy(..) = limited(e) {
+            return Err(e);
+        }
+    }
+    check(&response)?;
+    Ok(response)
 }
-''',
-         '''    if let Fault::Refused(NOT_SETTLED, _) = error {
-        return DELAYS[..3].get(tries as usize).copied();
+
+/// nekodrop: asked again too soon. Not about the account or its password.
+const LIMITED: u16 = 429;
+
+fn limited(e: Fault) -> Fault {
+    match e {
+        Fault::Refused(-90010 | -332000, _) => Fault::Busy(LIMITED, None),
+        e => e,
+    }
+}
+'''),
+        ('the words for a busy server',
+         '            Fault::Busy(status, _) => write!(f, "Apple\'s sign-in server is busy (HTTP {status})"),\n',
+         '''            Fault::Busy(LIMITED, _) => f.write_str(
+                "Apple is limiting how often this PC can ask. It isn't about your password: wait 15 minutes, then try once",
+            ),
+            Fault::Busy(status, _) => write!(f, "Apple's sign-in server is busy (HTTP {status})"),
+'''),
+        ('after_verification_wait',
+         '    DELAYS.get(tries as usize).and_then(|&delay| retry_delay(error, delay))\n}\n',
+         '''    if let Fault::Busy(LIMITED, _) = error {
+        // The app gives this step ten minutes.
+        return [60, 120, 180].get(tries as usize).copied();
     }
     DELAYS.get(tries as usize).and_then(|&delay| retry_delay(error, delay))
 }
-
-/// nekodrop: -332000 after the code. "Error Description not available".
-const NOT_SETTLED: i64 = -332000;
 '''),
         ('the retry test',
          '        assert_eq!(after_verification_wait(&Fault::Unreachable("fixture".into()), 0), Some(15));\n',
          '''        assert_eq!(after_verification_wait(&Fault::Unreachable("fixture".into()), 0), Some(15));
-        let unsettled = Fault::Refused(NOT_SETTLED, "fixture".into());
-        assert_eq!((0..4).map(|n| after_verification_wait(&unsettled, n)).collect::<Vec<_>>(), [Some(15), Some(25), Some(30), None]);
+        for code in [-90010, -332000] {
+            let e = limited(Fault::Refused(code, "fixture".into()));
+            assert_eq!((0..4).map(|n| after_verification_wait(&e, n)).collect::<Vec<_>>(), [Some(60), Some(120), Some(180), None]);
+            // Before the code, and for the AirDrop token, it is left for later.
+            assert_eq!(retry_delay(&e, 5), None);
+            assert!(e.to_string().contains("isn't about your password"));
+        }
         // Wrong passwords and locked accounts are never tried again.
         for code in [-22406, -20209, -20970] {
-            assert_eq!(after_verification_wait(&Fault::Refused(code, "fixture".into()), 0), None);
+            assert_eq!(after_verification_wait(&limited(Fault::Refused(code, "fixture".into())), 0), None);
         }
 '''),
-        ('the check in call()',
-         '    check(&response)?;\n    Ok(response)\n',
-         '''    check(&response)?;
-    Ok(response)
-'''.replace('    check(&response)?;\n', '''    if let Err(e) = check(&response) {
-        crate::log_line(&format!("gsa {op} ({}): {}", client_profile_name(), e.brief()));
-    }
-    check(&response)?;
-''')),
     ]:
         if text.count(old) != 1:
-            sys.exit(f'gsa.rs: {what} moved; update patch-appleid.py (-332000)')
+            sys.exit(f'gsa.rs: {what} moved; update patch-appleid.py (-90010)')
         text = text.replace(old, new, 1)
     path.write_text(text, encoding='utf-8')
-    print('appleid: -332000 after the code is asked again')
+    print('appleid: waits when Apple limits how often this PC asks')
