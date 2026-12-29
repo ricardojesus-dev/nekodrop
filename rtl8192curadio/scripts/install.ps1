@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 <#
 Adds the RTL8192CU radio to an installed nekodrop, with the engine whose
-service leaves the built-in card alone. -Undo takes both out again.
+service leaves the built-in card alone. -Undo takes both out again and turns
+AirDrop off, because the original engine would take the built-in card.
 
   install.ps1 -Radio <exe> -Engine <exe> -Backup <folder> [-Log <file>]
   install.ps1 -Undo -Backup <folder> [-Log <file>]
@@ -85,6 +86,8 @@ try {
       if (Test-Path -LiteralPath $kept) { Set-Program $kept "$app\nekodrop-engine.exe"; Write-Step 'original engine back' }
       if (Test-Path -LiteralPath $plugin) { Remove-Item -LiteralPath $plugin -Recurse -Force; Write-Step 'radio removed' }
       Set-Setting 'AllowUnsignedLocalRadioPlugins' $false
+      # The original engine would take the built-in card.
+      Set-Setting 'Mode' 'off'
     } else {
       if ($Engine) { Set-Program $Engine "$app\nekodrop-engine.exe"; Write-Step 'engine installed' }
       if ($Radio) {
