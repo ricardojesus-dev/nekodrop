@@ -1201,3 +1201,54 @@ async fn check(out: &Path) -> i32 {
         text = text.replace(old, new, 1)
     path.write_text(text, encoding='utf-8')
     print('appleid: --check asks Apple without an account')
+
+# gsa.rs: right after a verification code GrandSlam can answer the second
+# password step with -332000, "Error Description not available", though it took
+# both the password and the code. Wait and ask again, as after a 503, but only
+# three times; and log which step was refused.
+SETTLE_MARK = 'nekodrop: -332000 after the code'
+path = pathlib.Path(sys.argv[1]) / 'crates' / 'appleid' / 'src' / 'gsa.rs'
+text = path.read_text(encoding='utf-8')
+if SETTLE_MARK not in text:
+    for what, old, new in [
+        ('the second password step',
+         '            Err(e @ (Fault::Busy(..) | Fault::Unreachable(_))) => {\n                let Some(wait) = after_verification_wait',
+         '            Err(e @ (Fault::Busy(..) | Fault::Unreachable(_) | Fault::Refused(NOT_SETTLED, _))) => {\n                let Some(wait) = after_verification_wait'),
+        ('after_verification_wait',
+         '''    DELAYS.get(tries as usize).and_then(|&delay| retry_delay(error, delay))
+}
+''',
+         '''    if let Fault::Refused(NOT_SETTLED, _) = error {
+        return DELAYS[..3].get(tries as usize).copied();
+    }
+    DELAYS.get(tries as usize).and_then(|&delay| retry_delay(error, delay))
+}
+
+/// nekodrop: -332000 after the code. "Error Description not available".
+const NOT_SETTLED: i64 = -332000;
+'''),
+        ('the retry test',
+         '        assert_eq!(after_verification_wait(&Fault::Unreachable("fixture".into()), 0), Some(15));\n',
+         '''        assert_eq!(after_verification_wait(&Fault::Unreachable("fixture".into()), 0), Some(15));
+        let unsettled = Fault::Refused(NOT_SETTLED, "fixture".into());
+        assert_eq!((0..4).map(|n| after_verification_wait(&unsettled, n)).collect::<Vec<_>>(), [Some(15), Some(25), Some(30), None]);
+        // Wrong passwords and locked accounts are never tried again.
+        for code in [-22406, -20209, -20970] {
+            assert_eq!(after_verification_wait(&Fault::Refused(code, "fixture".into()), 0), None);
+        }
+'''),
+        ('the check in call()',
+         '    check(&response)?;\n    Ok(response)\n',
+         '''    check(&response)?;
+    Ok(response)
+'''.replace('    check(&response)?;\n', '''    if let Err(e) = check(&response) {
+        crate::log_line(&format!("gsa {op} ({}): {}", client_profile_name(), e.brief()));
+    }
+    check(&response)?;
+''')),
+    ]:
+        if text.count(old) != 1:
+            sys.exit(f'gsa.rs: {what} moved; update patch-appleid.py (-332000)')
+        text = text.replace(old, new, 1)
+    path.write_text(text, encoding='utf-8')
+    print('appleid: -332000 after the code is asked again')
