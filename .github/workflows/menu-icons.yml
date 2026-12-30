@@ -1,0 +1,37 @@
+name: Menu icons
+
+on:
+  push:
+    branches: [menu-icons]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  icons:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Draw and index
+        shell: powershell
+        run: |
+          tools\airdrop-share\icons.ps1 -Out out
+      - name: Check the index
+        shell: powershell
+        run: |
+          $makepri = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makepri.exe" | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
+          foreach ($name in 'direct', 'window') {
+            & $makepri dump /if "out\$name\resources.pri" /of "out\$name.xml" /o | Out-Null
+            [xml]$x = Get-Content -Raw "out\$name.xml"
+            $found = @($x.SelectNodes('//NamedResource[@name="logo.png"]/Candidate')).Count
+            "$name map=$($x.PriInfo.ResourceMap.name) candidates=$found"
+            if ($found -ne 23) { throw "$name should have 23 icons" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: menu-icons
+          path: out
+          if-no-files-found: error
